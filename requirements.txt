@@ -23,3 +23,9 @@ uvicorn==0.58.0
 pwdlib[argon2]
 PyJWT
 email-validator
+pytest
+httpx
+mcp[cli]
+httpx
+python-dotenv
+PyJWT
