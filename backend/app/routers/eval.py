@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
 from app.schemas.eval import (
+    EvalProfile,
     EvalTokenRequest,
     EvalTokenResponse,
 )
@@ -26,21 +27,22 @@ router = APIRouter(
     response_model=EvalTokenResponse,
 )
 def create_eval_token(
-    request: EvalTokenRequest,
+    request: EvalTokenRequest | EvalProfile,
     db: Session = Depends(get_db),
 ):
+    profile = request.profile if isinstance(request, EvalTokenRequest) else request
     unique_id = uuid.uuid4().hex
 
     user = User(
         email=f"eval-{unique_id}@example.com",
         hashed_password=hash_password(uuid.uuid4().hex),
         full_name="Evaluation User",
-        city=request.profile.city,
-        diet=request.profile.diet,
-        allergens=request.profile.allergens,
-        default_budget=request.profile.budget,
+        city=profile.city,
+        diet=profile.diet,
+        allergens=profile.allergens,
+        default_budget=profile.budget,
         is_active=True,
-        delivery_address=f"Evaluation address, {request.profile.city}",
+        delivery_address=f"Evaluation address, {profile.city}",
     )
 
     try:
