@@ -175,7 +175,13 @@ export function GenieChat({
           );
         },
         onToolCall: (call) => {
-          if (call.name === "add_to_cart" || call.name === "place_order") {
+          if (
+            call.name === "add_to_cart" ||
+            call.name === "update_cart_item" ||
+            call.name === "remove_from_cart" ||
+            call.name === "clear_cart" ||
+            call.name === "place_order"
+          ) {
             sawCartOrOrderMutation = true;
           }
           setMessages((prev) =>
