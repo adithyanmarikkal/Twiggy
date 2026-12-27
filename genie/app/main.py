@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from genie.app.agent import run_agent, run_agent_stream
 from genie.app.auth import get_current_user
+from genie.app.config import ALLOWED_ORIGINS
 from genie.app.conversation_store import (
     clear_user_preferences,
     create_conversation,
@@ -30,12 +31,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
