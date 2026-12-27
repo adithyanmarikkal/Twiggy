@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { LogOut, Save } from "lucide-react";
+import { Check, LogOut, Save, ShieldCheck } from "lucide-react";
 import { updateProfile } from "../api";
 import { SUPPORTED_CITIES, type DietType, type UserProfile } from "../types";
 
@@ -8,6 +8,17 @@ interface ProfileViewProps {
   onProfileUpdated: (profile: UserProfile) => void;
   onLogout: () => void;
 }
+
+const COMMON_ALLERGENS = [
+  "Peanut",
+  "Tree nuts",
+  "Dairy",
+  "Gluten",
+  "Soy",
+  "Egg",
+  "Sesame",
+  "Shellfish",
+];
 
 export function ProfileView({
   profile,
@@ -20,13 +31,20 @@ export function ProfileView({
     profile.delivery_address || "",
   );
   const [diet, setDiet] = useState<DietType>(profile.diet);
-  const [allergensText, setAllergensText] = useState(
-    profile.allergens.join(", "),
+  const [selectedAllergens, setSelectedAllergens] = useState<string[]>(
+    profile.allergens.map((a) => a.toLowerCase()),
   );
   const [budget, setBudget] = useState(String(profile.default_budget));
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const toggleAllergen = (item: string) => {
+    const key = item.toLowerCase();
+    setSelectedAllergens((prev) =>
+      prev.includes(key) ? prev.filter((a) => a !== key) : [...prev, key],
+    );
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,118 +52,153 @@ export function ProfileView({
     setSaved(false);
     setError(null);
     try {
-      const allergens = allergensText
-        .split(",")
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
       const updated = await updateProfile({
         full_name: fullName.trim(),
         city,
         delivery_address: deliveryAddress.trim(),
         diet,
-        allergens,
+        allergens: selectedAllergens,
         default_budget: Number(budget) || 0,
       });
       onProfileUpdated(updated);
       setSaved(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save profile");
+      setError(err instanceof Error ? err.message : "Failed to save preferences");
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="card profile-card">
-      <div className="row-between">
-        <div>
-          <h2>Profile &amp; Dietary Settings</h2>
-          <p className="muted small">{profile.email}</p>
+    <div className="profile-container">
+      <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+        <div className="row-between">
+          <div>
+            <h2>Profile &amp; dietary guardrails</h2>
+            <p className="muted small">
+              Set your delivery location, dietary preference, allergens, and default budget.
+            </p>
+          </div>
+          <button type="button" className="btn-reject" onClick={onLogout}>
+            <LogOut size={15} />
+            Log out
+          </button>
         </div>
-        <button type="button" className="btn-reject" onClick={onLogout}>
-          <LogOut size={15} />
-          Sign Out
-        </button>
-      </div>
 
-      {saved && <div className="alert-success">Profile updated successfully.</div>}
-      {error && <div className="alert-error">{error}</div>}
+        {saved && <div className="alert-success">Preferences saved successfully.</div>}
+        {error && <div className="alert-error">{error}</div>}
 
-      <form onSubmit={handleSave} className="auth-form">
-        <div className="grid-2">
+        <form onSubmit={handleSave} className="auth-form">
+          <div className="grid-2">
+            <label>
+              Full name
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </label>
+
+            <label>
+              City
+              <select value={city} onChange={(e) => setCity(e.target.value)}>
+                {SUPPORTED_CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
           <label>
-            Full Name
+            Delivery address
             <input
               type="text"
-              required
-              minLength={2}
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              value={deliveryAddress}
+              onChange={(e) => setDeliveryAddress(e.target.value)}
+              placeholder="Flat 402, 100 Feet Road, Indiranagar"
             />
           </label>
 
-          <label>
-            City
-            <select value={city} onChange={(e) => setCity(e.target.value)}>
-              {SUPPORTED_CITIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+            <span style={{ fontSize: "14px", fontWeight: 600 }}>Diet preference</span>
+            <div className="segmented-control">
+              {(
+                [
+                  ["veg", "Veg"],
+                  ["jain", "Jain"],
+                  ["eggetarian", "Eggetarian"],
+                  ["nonveg", "Non-veg"],
+                ] as [DietType, string][]
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  className={diet === val ? "active" : ""}
+                  onClick={() => setDiet(val)}
+                >
+                  {label}
+                </button>
               ))}
-            </select>
-          </label>
-        </div>
+            </div>
+          </div>
 
-        <label>
-          Delivery Address
-          <input
-            type="text"
-            value={deliveryAddress}
-            onChange={(e) => setDeliveryAddress(e.target.value)}
-            placeholder="Your street address"
-          />
-        </label>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+            <div className="row-between">
+              <span style={{ fontSize: "14px", fontWeight: 600 }}>
+                Allergens to exclude
+              </span>
+              <span className="muted small">{selectedAllergens.length} selected</span>
+            </div>
+            <div className="chip-group">
+              {COMMON_ALLERGENS.map((item) => {
+                const selected = selectedAllergens.includes(item.toLowerCase());
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`filter-chip ${selected ? "selected" : ""}`}
+                    onClick={() => toggleAllergen(item)}
+                  >
+                    {selected && <Check size={14} />}
+                    {item}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-        <div className="grid-2">
           <label>
-            Dietary Preference
-            <select
-              value={diet}
-              onChange={(e) => setDiet(e.target.value as DietType)}
-            >
-              <option value="veg">Vegetarian</option>
-              <option value="jain">Jain</option>
-              <option value="eggetarian">Eggetarian</option>
-              <option value="nonveg">Non-Veg</option>
-            </select>
-          </label>
-
-          <label>
-            Default Budget (₹)
+            Default budget (₹)
             <input
               type="number"
               min={0}
               value={budget}
               onChange={(e) => setBudget(e.target.value)}
             />
+            <span className="muted small">
+              Orders above ₹2,000 always ask for extra confirmation.
+            </span>
           </label>
-        </div>
 
-        <label>
-          Allergens (comma-separated)
-          <input
-            type="text"
-            value={allergensText}
-            onChange={(e) => setAllergensText(e.target.value)}
-            placeholder="peanuts, dairy, gluten"
-          />
-        </label>
+          <div className="guardrail-banner">
+            <ShieldCheck size={18} />
+            <span>
+              Genie will never add food that breaks your diet or contains your excluded
+              allergens.
+            </span>
+          </div>
 
-        <button type="submit" className="btn-primary" disabled={saving}>
-          <Save size={16} />
-          {saving ? "Saving..." : "Save Changes"}
-        </button>
-      </form>
+          <button type="submit" className="btn-primary" disabled={saving}>
+            <Save size={16} />
+            {saving ? "Saving..." : "Save preferences"}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Ban,
+  Bot,
   Package,
   ShoppingBag,
-  Sparkles,
   Store,
   User as UserIcon,
-  UtensilsCrossed,
 } from "lucide-react";
 import {
   getCart,
@@ -83,7 +83,7 @@ export function App() {
   if (checkingAuth) {
     return (
       <div className="auth-page">
-        <div className="muted">Loading Twiggy...</div>
+        <div className="muted">Loading Genie by Twiggy...</div>
       </div>
     );
   }
@@ -100,10 +100,23 @@ export function App() {
         <div className="topbar-inner">
           <div className="row-gap">
             <div className="brand-icon small">
-              <UtensilsCrossed size={18} />
+              <Bot size={18} />
             </div>
-            <span className="brand-title">Twiggy</span>
-            {profile.city && <span className="city-chip">{profile.city}</span>}
+            <div>
+              <div className="row-gap" style={{ gap: "0.35rem" }}>
+                <span className="brand-title">Genie</span>
+                <span className="brand-sub">by Twiggy</span>
+              </div>
+            </div>
+            <div className="guardrail-chips">
+              <span className="guardrail-chip capitalize">{profile.diet}</span>
+              {profile.allergens.slice(0, 2).map((a) => (
+                <span key={a} className="guardrail-chip capitalize">
+                  <Ban size={11} />
+                  No {a}
+                </span>
+              ))}
+            </div>
           </div>
 
           <nav className="nav-tabs" aria-label="Main navigation">
@@ -112,15 +125,15 @@ export function App() {
               className={tab === "genie" ? "active" : ""}
               onClick={() => setTab("genie")}
             >
-              <Sparkles size={16} />
-              <span>Genie AI</span>
+              <Bot size={15} />
+              <span>Order Chat</span>
             </button>
             <button
               type="button"
               className={tab === "restaurants" ? "active" : ""}
               onClick={() => setTab("restaurants")}
             >
-              <Store size={16} />
+              <Store size={15} />
               <span>Restaurants</span>
             </button>
             <button
@@ -128,7 +141,7 @@ export function App() {
               className={tab === "orders" ? "active" : ""}
               onClick={() => setTab("orders")}
             >
-              <Package size={16} />
+              <Package size={15} />
               <span>Orders</span>
             </button>
             <button
@@ -136,7 +149,7 @@ export function App() {
               className={tab === "profile" ? "active" : ""}
               onClick={() => setTab("profile")}
             >
-              <UserIcon size={16} />
+              <UserIcon size={15} />
               <span>Profile</span>
             </button>
           </nav>
@@ -149,7 +162,7 @@ export function App() {
               setCartOpen(true);
             }}
           >
-            <ShoppingBag size={17} />
+            <ShoppingBag size={16} />
             <span>Cart</span>
             {itemCount > 0 && <span className="cart-count">{itemCount}</span>}
           </button>

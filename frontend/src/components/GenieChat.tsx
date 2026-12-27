@@ -4,12 +4,14 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  PlusCircle,
+  MapPin,
+  RefreshCw,
   Send,
-  Sparkles,
+  ShieldAlert,
+  Terminal,
   Trash2,
   User,
-  Wrench,
+  Utensils,
   XCircle,
 } from "lucide-react";
 import {
@@ -26,17 +28,11 @@ interface GenieChatProps {
   onCartOrOrderChanged: () => void;
 }
 
-const STARTER_PROMPTS = [
-  "Find top-rated restaurants near me",
-  "Suggest a meal within my budget",
-  "Show what is in my cart",
-  "Preview my order",
-];
-
 export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [showToolDetails, setShowToolDetails] = useState(true);
   const [conversationId, setConversationId] = useState<string | null>(() =>
     getStoredConversationId(),
   );
@@ -71,6 +67,17 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
       // ignore
     }
   };
+
+  const starterPrompts = [
+    `Something spicy under ₹${profile.default_budget || 300} in 30 minutes`,
+    `Top-rated ${profile.diet} restaurants near me`,
+    "Show what is in my cart and preview order",
+  ];
+
+  const allergenSummary =
+    profile.allergens.length > 0
+      ? ` with no ${profile.allergens.join(", ")}`
+      : "";
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
@@ -119,19 +126,13 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
           );
         },
         onToolCall: (call) => {
-          if (
-            call.name === "add_to_cart" ||
-            call.name === "place_order"
-          ) {
+          if (call.name === "add_to_cart" || call.name === "place_order") {
             sawCartOrOrderMutation = true;
           }
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
-                ? {
-                    ...m,
-                    toolCalls: [...(m.toolCalls ?? []), call],
-                  }
+                ? { ...m, toolCalls: [...(m.toolCalls ?? []), call] }
                 : m,
             ),
           );
@@ -140,9 +141,8 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
           if (res.name === "preview_order" && !res.is_error) {
             sawPreview = true;
             const raw = res.result as Record<string, unknown> | null;
-            const sc = (raw?.structuredContent as Record<string, unknown> | undefined)?.data as
-              | Record<string, unknown>
-              | undefined;
+            const sc = (raw?.structuredContent as Record<string, unknown> | undefined)
+              ?.data as Record<string, unknown> | undefined;
             const payload = sc ?? raw;
             if (
               payload?.requires_additional_confirmation ||
@@ -253,42 +253,55 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
   return (
     <div className="genie-layout">
       <div className="genie-main card">
-        <div className="genie-header">
-          <div className="row-gap">
-            <div className="genie-avatar">
-              <Sparkles size={18} />
-            </div>
-            <div>
-              <h2>Genie AI Assistant</h2>
-              <p className="muted small">
-                Personalized for {profile.full_name} • {profile.city || "No city set"} •{" "}
-                <span className="capitalize">{profile.diet}</span>
-              </p>
-            </div>
+        <div className="genie-subbar">
+          <div className="row-gap small muted">
+            <MapPin size={15} className="accent-text" />
+            <span>
+              Delivering to{" "}
+              <strong style={{ color: "var(--on-surface)" }}>
+                {profile.delivery_address
+                  ? `${profile.delivery_address}, ${profile.city || ""}`
+                  : profile.city || "No city set"}
+              </strong>
+            </span>
           </div>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={startNewConversation}
-            disabled={sending}
-          >
-            <PlusCircle size={15} />
-            New Chat
-          </button>
+          <div className="row-gap">
+            <button
+              type="button"
+              className={`toggle-chip ${showToolDetails ? "active" : ""}`}
+              onClick={() => setShowToolDetails((v) => !v)}
+            >
+              <Terminal size={13} />
+              Show tool details
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ padding: "0.35rem 0.75rem", fontSize: "12px" }}
+              onClick={startNewConversation}
+              disabled={sending}
+            >
+              <RefreshCw size={13} />
+              New chat
+            </button>
+          </div>
         </div>
 
         <div className="chat-scroll" ref={scrollRef}>
           {messages.length === 0 ? (
             <div className="chat-welcome">
-              <Bot size={40} className="accent-text" />
-              <h3>What are you craving today?</h3>
+              <div className="welcome-icon">
+                <Utensils size={24} />
+              </div>
+              <h2>What are you craving today?</h2>
               <p className="muted">
-                Ask Genie to discover restaurants, filter by your dietary profile, manage
-                your cart, preview orders, and track deliveries.
+                I&apos;ll filter for{" "}
+                <span className="capitalize">{profile.diet}</span> dishes
+                {allergenSummary} under your ₹{profile.default_budget} budget.
               </p>
               <div className="starter-grid">
-                {STARTER_PROMPTS.map((prompt) => (
+                {starterPrompts.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -314,7 +327,7 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                     </div>
                   )}
 
-                  {msg.toolCalls && msg.toolCalls.length > 0 && (
+                  {showToolDetails && msg.toolCalls && msg.toolCalls.length > 0 && (
                     <div className="tool-calls-list">
                       {msg.toolCalls.map((tc: ToolCallLog, idx: number) => {
                         const key = `${msg.id}-${idx}`;
@@ -326,7 +339,7 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                               className={`tool-pill ${tc.is_error ? "error" : ""}`}
                               onClick={() => toggleToolExpand(key)}
                             >
-                              <Wrench size={12} />
+                              <Terminal size={12} />
                               <span>{tc.name}</span>
                               {isOpen ? (
                                 <ChevronDown size={12} />
@@ -355,19 +368,21 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                   </div>
 
                   {!msg.isStreaming && msg.pendingApprovalType && (
-                    <div className="approval-bar">
-                      {msg.pendingApprovalType === "normal" ? (
-                        <button
-                          type="button"
-                          className="btn-approve"
-                          disabled={sending}
-                          onClick={() => sendMessage("Yes, place the order")}
-                        >
-                          <CheckCircle2 size={15} />
-                          Approve & Place Order
-                        </button>
-                      ) : (
-                        <>
+                    <div
+                      className={`approval-card ${
+                        msg.pendingApprovalType === "high_value" ? "high-value" : ""
+                      }`}
+                    >
+                      {msg.pendingApprovalType === "high_value" && (
+                        <div className="row-gap small" style={{ color: "var(--on-primary-container)", fontWeight: 600 }}>
+                          <ShieldAlert size={16} />
+                          <span>
+                            High-value order (&gt; ₹2,000) requires two-step confirmation
+                          </span>
+                        </div>
+                      )}
+                      <div className="approval-bar">
+                        {msg.pendingApprovalType === "normal" ? (
                           <button
                             type="button"
                             className="btn-approve"
@@ -375,30 +390,42 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                             onClick={() => sendMessage("Yes, place the order")}
                           >
                             <CheckCircle2 size={15} />
-                            1. Approve Order
+                            Approve &amp; place order
                           </button>
-                          <button
-                            type="button"
-                            className="btn-approve-hv"
-                            disabled={sending}
-                            onClick={() =>
-                              sendMessage("I approve this high value order")
-                            }
-                          >
-                            <CheckCircle2 size={15} />
-                            2. Confirm High-Value (&gt; ₹2,000)
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-reject"
-                        disabled={sending}
-                        onClick={() => sendMessage("No, cancel the order")}
-                      >
-                        <XCircle size={15} />
-                        Cancel
-                      </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-approve"
+                              disabled={sending}
+                              onClick={() => sendMessage("Yes, place the order")}
+                            >
+                              <CheckCircle2 size={15} />
+                              1. Approve order
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-approve-hv"
+                              disabled={sending}
+                              onClick={() =>
+                                sendMessage("I approve this high value order")
+                              }
+                            >
+                              <CheckCircle2 size={15} />
+                              2. Confirm high-value (&gt; ₹2,000)
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-reject"
+                          disabled={sending}
+                          onClick={() => sendMessage("No, cancel the order")}
+                        >
+                          <XCircle size={15} />
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -434,7 +461,7 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
 
       <aside className="genie-sidebar card">
         <div className="row-between">
-          <h3>Remembered Preferences</h3>
+          <h3>Remembered preferences</h3>
           {preferences.length > 0 && (
             <button
               type="button"
@@ -448,7 +475,7 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
         </div>
         {preferences.length === 0 ? (
           <p className="muted small">
-            Tell Genie things like “Remember I prefer spicy food” or “I don’t eat
+            Tell Genie things like “Remember I prefer spicy food” or “I don&apos;t eat
             mushrooms” to save preferences here.
           </p>
         ) : (
@@ -461,7 +488,7 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
 
         <div className="sidebar-divider" />
 
-        <h3>Safety Guardrails</h3>
+        <h3>Safety guardrails</h3>
         <ul className="guardrail-list">
           <li>Profile diet &amp; allergens are always enforced.</li>
           <li>Orders require explicit approval before placement.</li>

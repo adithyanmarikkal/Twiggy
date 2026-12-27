@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Sparkles, UtensilsCrossed } from "lucide-react";
+import { AlertCircle, Bot, Eye, EyeOff } from "lucide-react";
 import { login, register } from "../api";
 import { SUPPORTED_CITIES, type DietType } from "../types";
 
@@ -7,18 +7,37 @@ interface AuthViewProps {
   onAuthenticated: () => Promise<void>;
 }
 
+const COMMON_ALLERGENS = [
+  "Peanut",
+  "Tree nuts",
+  "Dairy",
+  "Gluten",
+  "Soy",
+  "Egg",
+  "Sesame",
+  "Shellfish",
+];
+
 export function AuthView({ onAuthenticated }: AuthViewProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [city, setCity] = useState<string>("Bengaluru");
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const [diet, setDiet] = useState<DietType>("veg");
-  const [allergensText, setAllergensText] = useState("");
+  const [selectedAllergens, setSelectedAllergens] = useState<string[]>([]);
   const [budget, setBudget] = useState("500");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const toggleAllergen = (item: string) => {
+    const key = item.toLowerCase();
+    setSelectedAllergens((prev) =>
+      prev.includes(key) ? prev.filter((a) => a !== key) : [...prev, key],
+    );
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,10 +45,6 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
     setLoading(true);
     try {
       if (mode === "register") {
-        const allergens = allergensText
-          .split(",")
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean);
         await register({
           email,
           password,
@@ -37,7 +52,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
           city,
           delivery_address: deliveryAddress || undefined,
           diet,
-          allergens,
+          allergens: selectedAllergens,
           default_budget: Number(budget) || 500,
         });
       }
@@ -55,50 +70,59 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
       <div className="auth-card">
         <div className="auth-brand">
           <div className="brand-icon">
-            <UtensilsCrossed size={24} />
+            <Bot size={24} />
           </div>
           <div>
-            <h1>Twiggy</h1>
-            <p className="muted">AI-powered food discovery & ordering</p>
+            <h1>Genie</h1>
+            <p className="muted small">AI food ordering assistant by Twiggy</p>
           </div>
         </div>
 
-        <div className="auth-tabs">
+        <div className="auth-tabs" role="tablist">
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "login"}
             className={mode === "login" ? "active" : ""}
             onClick={() => {
               setMode("login");
               setError(null);
             }}
           >
-            Sign In
+            Log in
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={mode === "register"}
             className={mode === "register" ? "active" : ""}
             onClick={() => {
               setMode("register");
               setError(null);
             }}
           >
-            Create Account
+            Sign up
           </button>
         </div>
 
-        {error && <div className="alert-error">{error}</div>}
+        {error && (
+          <div className="alert-error" role="alert">
+            <AlertCircle size={16} />
+            <span>{error}</span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="auth-form">
           {mode === "register" && (
             <label>
-              Full Name
+              Full name
               <input
                 type="text"
                 required
                 minLength={2}
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="Aarav Sharma"
+                placeholder="Ananya Rao"
               />
             </label>
           )}
@@ -116,14 +140,26 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
 
           <label>
             Password
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 8 characters"
-            />
+            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+              <input
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Minimum 8 characters"
+                style={{ width: "100%", paddingRight: "2.5rem" }}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label="Toggle password visibility"
+                style={{ position: "absolute", right: "0.35rem" }}
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </label>
 
           {mode === "register" && (
@@ -141,42 +177,7 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                 </label>
 
                 <label>
-                  Diet Preference
-                  <select
-                    value={diet}
-                    onChange={(e) => setDiet(e.target.value as DietType)}
-                  >
-                    <option value="veg">Vegetarian</option>
-                    <option value="jain">Jain</option>
-                    <option value="eggetarian">Eggetarian</option>
-                    <option value="nonveg">Non-Veg</option>
-                  </select>
-                </label>
-              </div>
-
-              <label>
-                Delivery Address
-                <input
-                  type="text"
-                  value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="12 MG Road, Indiranagar"
-                />
-              </label>
-
-              <div className="grid-2">
-                <label>
-                  Allergens (comma-separated)
-                  <input
-                    type="text"
-                    value={allergensText}
-                    onChange={(e) => setAllergensText(e.target.value)}
-                    placeholder="peanuts, dairy"
-                  />
-                </label>
-
-                <label>
-                  Default Budget (₹)
+                  Default budget (₹)
                   <input
                     type="number"
                     min={0}
@@ -185,18 +186,75 @@ export function AuthView({ onAuthenticated }: AuthViewProps) {
                   />
                 </label>
               </div>
+
+              <label>
+                Delivery address
+                <input
+                  type="text"
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  placeholder="100 Feet Road, Indiranagar"
+                />
+              </label>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                <span style={{ fontSize: "14px", fontWeight: 600 }}>Diet preference</span>
+                <div className="segmented-control">
+                  {(
+                    [
+                      ["veg", "Veg"],
+                      ["jain", "Jain"],
+                      ["eggetarian", "Eggetarian"],
+                      ["nonveg", "Non-veg"],
+                    ] as [DietType, string][]
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={diet === val ? "active" : ""}
+                      onClick={() => setDiet(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                <span style={{ fontSize: "14px", fontWeight: 600 }}>
+                  Allergens to exclude
+                </span>
+                <div className="chip-group">
+                  {COMMON_ALLERGENS.map((item) => {
+                    const selected = selectedAllergens.includes(item.toLowerCase());
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        className={`filter-chip ${selected ? "selected" : ""}`}
+                        onClick={() => toggleAllergen(item)}
+                      >
+                        {item}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </>
           )}
 
-          <button type="submit" className="btn-primary" disabled={loading}>
-            <Sparkles size={16} />
+          <button type="submit" className="btn-primary full-width" disabled={loading}>
             {loading
               ? "Please wait..."
               : mode === "login"
-                ? "Sign In to Twiggy"
-                : "Create Account"}
+                ? "Log in to Genie"
+                : "Create account"}
           </button>
         </form>
+
+        <p className="auth-footer-note">
+          Available across Bengaluru, Mumbai, Delhi, Hyderabad, Pune &amp; Chennai
+        </p>
       </div>
     </div>
   );
