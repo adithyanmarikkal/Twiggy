@@ -21,33 +21,6 @@ export interface UserProfile {
   is_active: boolean;
 }
 
-export interface Restaurant {
-  id: string;
-  name: string;
-  city: string;
-  cuisine: string;
-  description: string | null;
-  rating: number;
-  price_band: number;
-  is_open: boolean;
-  min_prep_minutes: number;
-  distance_km?: number | null;
-  delivery_eta_minutes?: number | null;
-}
-
-export interface Dish {
-  id: string;
-  restaurant_id: string;
-  name: string;
-  veg_type: string;
-  jain_friendly: boolean;
-  spice_level: number;
-  allergens: string[];
-  price: string | number;
-  prep_minutes: number;
-  rating: number;
-}
-
 export interface CartItem {
   id: string;
   dish_id: string;
@@ -86,6 +59,22 @@ export interface OrderPreview {
   message: string;
 }
 
+export type OrderStatus =
+  | "PLACED"
+  | "ACCEPTED"
+  | "PREPARING"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED";
+
+export interface OrderTracking {
+  order_id: string;
+  status: OrderStatus;
+  placed_at: string;
+  updated_at: string;
+  delivered_at: string | null;
+  is_delivered: boolean;
+}
+
 export interface OrderItem {
   id: string;
   dish_id: string;
@@ -98,7 +87,7 @@ export interface OrderItem {
 export interface Order {
   id: string;
   restaurant_id: string;
-  status: "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED";
+  status: OrderStatus;
   total_amount: string | number;
   delivery_address: string;
   placed_at: string;
@@ -122,5 +111,7 @@ export interface ChatMessage {
   toolCalls?: ToolCallLog[];
   isStreaming?: boolean;
   statusText?: string;
+  preview?: OrderPreview | null;
   pendingApprovalType?: "normal" | "high_value" | null;
+  tracking?: OrderTracking | null;
 }

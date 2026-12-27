@@ -1,10 +1,8 @@
 import type {
   Cart,
   DietType,
-  Dish,
   Order,
-  OrderPreview,
-  Restaurant,
+  OrderTracking,
   ToolCallLog,
   UserProfile,
 } from "./types";
@@ -64,7 +62,7 @@ async function apiFetch<T>(
         message = errBody.detail.map((d: { msg?: string }) => d.msg).join(", ");
       }
     } catch {
-      // ignore json parse error
+      // ignore
     }
     throw new Error(message);
   }
@@ -76,7 +74,7 @@ async function apiFetch<T>(
   return (await response.json()) as T;
 }
 
-// Auth
+// Auth & Profile (Stitch: Login / Sign Up + Profile)
 export async function login(email: string, password: string): Promise<string> {
   const res = await apiFetch<{ access_token: string }>("/api/auth/login", {
     method: "POST",
@@ -122,39 +120,9 @@ export async function updateProfile(
   });
 }
 
-// Restaurants
-export async function searchRestaurants(params: {
-  city?: string;
-  cuisine?: string;
-  min_rating?: number;
-  max_price_band?: number;
-  is_open?: boolean;
-  veg_only?: boolean;
-}): Promise<Restaurant[]> {
-  const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== "" && v !== null) {
-      qs.set(k, String(v));
-    }
-  });
-  const query = qs.toString();
-  return apiFetch<Restaurant[]>(`/api/restaurants${query ? `?${query}` : ""}`);
-}
-
-export async function getRestaurantMenu(restaurantId: string): Promise<Dish[]> {
-  return apiFetch<Dish[]>(`/api/restaurants/${restaurantId}/menu`);
-}
-
-// Cart
+// Cart (Stitch: Genie Chat right-hand Cart sidebar)
 export async function getCart(): Promise<Cart> {
   return apiFetch<Cart>("/api/cart");
-}
-
-export async function addToCart(dish_id: string, quantity = 1): Promise<Cart> {
-  return apiFetch<Cart>("/api/cart/items", {
-    method: "POST",
-    body: JSON.stringify({ dish_id, quantity }),
-  });
 }
 
 export async function updateCartItem(
@@ -173,21 +141,7 @@ export async function removeCartItem(itemId: string): Promise<Cart> {
   });
 }
 
-// Orders
-export async function previewOrder(): Promise<OrderPreview> {
-  return apiFetch<OrderPreview>("/api/orders/preview", { method: "POST" });
-}
-
-export async function placeOrder(
-  confirmation_id: string,
-  high_value_confirmed: boolean,
-): Promise<Order> {
-  return apiFetch<Order>("/api/orders", {
-    method: "POST",
-    body: JSON.stringify({ confirmation_id, high_value_confirmed }),
-  });
-}
-
+// Orders & Tracking
 export async function listOrders(): Promise<Order[]> {
   return apiFetch<Order[]>("/api/orders");
 }
@@ -196,23 +150,17 @@ export async function getOrderDetails(orderId: string): Promise<Order> {
   return apiFetch<Order>(`/api/orders/${orderId}`);
 }
 
+export async function trackOrder(orderId: string): Promise<OrderTracking> {
+  return apiFetch<OrderTracking>(`/api/orders/${orderId}/track`);
+}
+
 export async function simulateNextOrderStatus(orderId: string): Promise<Order> {
   return apiFetch<Order>(`/api/orders/${orderId}/simulate-next`, {
     method: "POST",
   });
 }
 
-// Genie Preferences
-export async function getGeniePreferences(): Promise<string[]> {
-  const res = await apiFetch<{ preferences: string[] }>("/api/genie/preferences");
-  return res.preferences;
-}
-
-export async function clearGeniePreferences(): Promise<void> {
-  await apiFetch("/api/genie/preferences", { method: "DELETE" });
-}
-
-// Genie Streaming Chat (SSE over fetch)
+// Genie Streaming Chat (Stitch: Genie Chat)
 export interface StreamHandlers {
   onStatus?: (data: { status: string; message?: string; conversation_id?: string }) => void;
   onToolCall?: (call: ToolCallLog) => void;

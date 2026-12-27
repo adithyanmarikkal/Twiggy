@@ -5,9 +5,9 @@ import {
   listOrders,
   simulateNextOrderStatus,
 } from "../api";
-import type { Order } from "../types";
+import type { Order, OrderStatus } from "../types";
 
-const ORDER_STEPS: Order["status"][] = [
+const ORDER_STEPS: OrderStatus[] = [
   "PLACED",
   "ACCEPTED",
   "PREPARING",
@@ -28,16 +28,21 @@ export function OrdersView() {
     try {
       const data = await listOrders();
       setOrders(data);
-      if (data.length > 0 && !selectedOrder) {
-        const detail = await getOrderDetails(data[0].id);
+      if (data.length > 0) {
+        const targetId = selectedOrder?.id && data.some((o) => o.id === selectedOrder.id)
+          ? selectedOrder.id
+          : data[0].id;
+        const detail = await getOrderDetails(targetId);
         setSelectedOrder(detail);
+      } else {
+        setSelectedOrder(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load orders");
     } finally {
       setLoading(false);
     }
-  }, [selectedOrder]);
+  }, [selectedOrder?.id]);
 
   useEffect(() => {
     loadOrders();
@@ -64,7 +69,7 @@ export function OrdersView() {
         prev.map((o) => (o.id === orderId ? { ...o, status: detail.status } : o)),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to advance status");
+      setError(err instanceof Error ? err.message : "Unable to update status");
     } finally {
       setBusyId(null);
     }
@@ -73,7 +78,12 @@ export function OrdersView() {
   return (
     <div className="section-stack">
       <div className="row-between">
-        <h2>Your Orders &amp; Tracking</h2>
+        <div>
+          <h2>Your orders</h2>
+          <p className="muted small">
+            View placed orders, items, and live delivery status.
+          </p>
+        </div>
         <button type="button" className="btn-secondary" onClick={loadOrders}>
           <RefreshCw size={15} />
           Refresh
@@ -87,7 +97,10 @@ export function OrdersView() {
       ) : orders.length === 0 ? (
         <div className="card empty-state">
           <Package size={36} className="muted" />
-          <p>No orders placed yet.</p>
+          <p>You haven&apos;t placed any orders yet.</p>
+          <p className="muted small">
+            Ask Genie in Order Chat to find food and place an order.
+          </p>
         </div>
       ) : (
         <div className="orders-layout">
@@ -102,14 +115,14 @@ export function OrdersView() {
                 onClick={() => handleSelectOrder(order.id)}
               >
                 <div className="row-between">
-                  <strong>Order #{order.id.slice(0, 8)}</strong>
-                  <span className={`badge status-${order.status.toLowerCase()}`}>
-                    {order.status.replace(/_/g, " ")}
+                  <span className="mono" style={{ fontWeight: 600 }}>
+                    #{order.id.slice(0, 8)}
                   </span>
+                  <span className="badge">{order.status.replace(/_/g, " ")}</span>
                 </div>
                 <div className="row-between muted small">
                   <span>{new Date(order.placed_at).toLocaleString()}</span>
-                  <strong className="price-strong">
+                  <strong className="price-strong" style={{ color: "var(--on-surface)" }}>
                     ₹{Number(order.total_amount).toFixed(0)}
                   </strong>
                 </div>
@@ -121,7 +134,10 @@ export function OrdersView() {
             <div className="card order-detail-card">
               <div className="row-between">
                 <div>
-                  <h3>Order #{selectedOrder.id.slice(0, 8)}</h3>
+                  <h3>
+                    Order{" "}
+                    <span className="mono">#{selectedOrder.id.slice(0, 8)}</span>
+                  </h3>
                   <p className="muted small">
                     Delivering to: {selectedOrder.delivery_address}
                   </p>
@@ -134,7 +150,7 @@ export function OrdersView() {
                     onClick={() => handleSimulateNext(selectedOrder.id)}
                   >
                     <FastForward size={15} />
-                    {busyId === selectedOrder.id ? "Updating..." : "Advance Status"}
+                    {busyId === selectedOrder.id ? "Updating..." : "Advance status"}
                   </button>
                 )}
               </div>
@@ -167,7 +183,7 @@ export function OrdersView() {
                   ))}
                   <div className="sidebar-divider" />
                   <div className="row-between">
-                    <strong>Total Paid</strong>
+                    <strong>Total paid</strong>
                     <strong>₹{Number(selectedOrder.total_amount).toFixed(2)}</strong>
                   </div>
                 </div>

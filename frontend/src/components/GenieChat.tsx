@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Bot,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   MapPin,
+  Minus,
+  Plus,
   RefreshCw,
   Send,
   ShieldAlert,
+  ShoppingBag,
   Terminal,
   Trash2,
   User,
@@ -15,36 +19,62 @@ import {
   XCircle,
 } from "lucide-react";
 import {
-  clearGeniePreferences,
-  getGeniePreferences,
   getStoredConversationId,
+  removeCartItem,
   setStoredConversationId,
   streamGenieChat,
+  trackOrder,
+  updateCartItem,
 } from "../api";
-import type { ChatMessage, ToolCallLog, UserProfile } from "../types";
+import type {
+  Cart,
+  ChatMessage,
+  OrderPreview,
+  OrderStatus,
+  OrderTracking,
+  ToolCallLog,
+  UserProfile,
+} from "../types";
 
 interface GenieChatProps {
   profile: UserProfile;
-  onCartOrOrderChanged: () => void;
+  cart: Cart | null;
+  onCartUpdated: (cart: Cart) => void;
+  onRefreshCart: () => void;
 }
 
-export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
+const ORDER_STEPS: OrderStatus[] = [
+  "PLACED",
+  "ACCEPTED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+];
+
+function extractToolPayload(rawResult: unknown): Record<string, unknown> | null {
+  const raw = rawResult as Record<string, unknown> | null;
+  if (!raw || typeof raw !== "object") return null;
+  const sc = (raw.structuredContent as Record<string, unknown> | undefined)?.data;
+  if (sc && typeof sc === "object") return sc as Record<string, unknown>;
+  return raw;
+}
+
+export function GenieChat({
+  profile,
+  cart,
+  onCartUpdated,
+  onRefreshCart,
+}: GenieChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [cartBusy, setCartBusy] = useState(false);
   const [showToolDetails, setShowToolDetails] = useState(true);
   const [conversationId, setConversationId] = useState<string | null>(() =>
     getStoredConversationId(),
   );
-  const [preferences, setPreferences] = useState<string[]>([]);
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    getGeniePreferences()
-      .then(setPreferences)
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -59,10 +89,27 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
     setMessages([]);
   };
 
-  const handleClearPreferences = async () => {
+  const handleQtyChange = async (itemId: string, nextQty: number) => {
+    setCartBusy(true);
     try {
-      await clearGeniePreferences();
-      setPreferences([]);
+      const updated =
+        nextQty <= 0
+          ? await removeCartItem(itemId)
+          : await updateCartItem(itemId, nextQty);
+      onCartUpdated(updated);
+    } catch {
+      onRefreshCart();
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleRefreshTracking = async (msgId: string, orderId: string) => {
+    try {
+      const updated = await trackOrder(orderId);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, tracking: updated } : m)),
+      );
     } catch {
       // ignore
     }
@@ -71,7 +118,7 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
   const starterPrompts = [
     `Something spicy under ₹${profile.default_budget || 300} in 30 minutes`,
     `Top-rated ${profile.diet} restaurants near me`,
-    "Show what is in my cart and preview order",
+    "Crispy masala dosa and filter coffee under ₹250",
   ];
 
   const allergenSummary =
@@ -97,7 +144,9 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
       toolCalls: [],
       isStreaming: true,
       statusText: "Connecting to Genie...",
+      preview: null,
       pendingApprovalType: null,
+      tracking: null,
     };
 
     setMessages((prev) => [...prev, userMsg, assistantMsg]);
@@ -105,8 +154,8 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
     setSending(true);
 
     let activeConvId = conversationId;
-    let sawPreview = false;
-    let previewHighValue = false;
+    let previewData: OrderPreview | null = null;
+    let trackingData: OrderTracking | null = null;
     let sawCartOrOrderMutation = false;
 
     try {
@@ -138,18 +187,25 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
           );
         },
         onToolResult: (res) => {
-          if (res.name === "preview_order" && !res.is_error) {
-            sawPreview = true;
-            const raw = res.result as Record<string, unknown> | null;
-            const sc = (raw?.structuredContent as Record<string, unknown> | undefined)
-              ?.data as Record<string, unknown> | undefined;
-            const payload = sc ?? raw;
-            if (
-              payload?.requires_additional_confirmation ||
-              Number(payload?.subtotal ?? 0) > 2000
-            ) {
-              previewHighValue = true;
-            }
+          const payload = extractToolPayload(res.result);
+
+          if (res.name === "preview_order" && !res.is_error && payload?.confirmation_id) {
+            previewData = payload as unknown as OrderPreview;
+          }
+
+          if (res.name === "track_order" && !res.is_error && payload?.order_id) {
+            trackingData = payload as unknown as OrderTracking;
+          }
+
+          if (res.name === "place_order" && !res.is_error && payload?.id) {
+            trackingData = {
+              order_id: String(payload.id),
+              status: (payload.status as OrderStatus) || "PLACED",
+              placed_at: String(payload.placed_at || new Date().toISOString()),
+              updated_at: String(payload.updated_at || new Date().toISOString()),
+              delivered_at: payload.delivered_at ? String(payload.delivered_at) : null,
+              is_delivered: payload.status === "DELIVERED",
+            };
           }
 
           setMessages((prev) =>
@@ -182,8 +238,11 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
 
           const replyLower = (data.reply || "").toLowerCase();
           let approvalType: "normal" | "high_value" | null = null;
-          if (sawPreview) {
-            approvalType = previewHighValue ? "high_value" : "normal";
+          if (previewData) {
+            const isHigh =
+              Boolean(previewData.requires_additional_confirmation) ||
+              Number(previewData.subtotal ?? 0) > 2000;
+            approvalType = isHigh ? "high_value" : "normal";
           } else if (
             replyLower.includes("high-value") ||
             replyLower.includes("above ₹2,000") ||
@@ -200,7 +259,9 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                     content: data.reply || m.content,
                     isStreaming: false,
                     statusText: undefined,
+                    preview: previewData,
                     pendingApprovalType: approvalType,
+                    tracking: trackingData,
                   }
                 : m,
             ),
@@ -238,17 +299,18 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
     } finally {
       setSending(false);
       if (sawCartOrOrderMutation) {
-        onCartOrOrderChanged();
+        onRefreshCart();
       }
-      getGeniePreferences()
-        .then(setPreferences)
-        .catch(() => {});
     }
   };
 
   const toggleToolExpand = (key: string) => {
     setExpandedTools((prev) => ({ ...prev, [key]: !prev[key] }));
   };
+
+  const cartItems = cart?.items ?? [];
+  const subtotal = Number(cart?.subtotal ?? 0);
+  const budget = Number(profile.default_budget ?? 0);
 
   return (
     <div className="genie-layout">
@@ -367,6 +429,29 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                     {msg.isStreaming && <span className="cursor-blink">▌</span>}
                   </div>
 
+                  {/* Stitch: Order Preview Card + High-Value Order Warning */}
+                  {!msg.isStreaming && msg.preview && (
+                    <div className="preview-box">
+                      <div className="row-between">
+                        <strong>Order preview</strong>
+                        <span className="badge">{msg.preview.restaurant_name}</span>
+                      </div>
+                      {msg.preview.items?.map((item) => (
+                        <div key={item.dish_id} className="row-between small">
+                          <span>
+                            {item.quantity} × {item.dish_name}
+                          </span>
+                          <span>₹{Number(item.line_total).toFixed(0)}</span>
+                        </div>
+                      ))}
+                      <div className="sidebar-divider" />
+                      <div className="row-between">
+                        <span>Total ({msg.preview.item_count} items)</span>
+                        <strong>₹{Number(msg.preview.subtotal).toFixed(2)}</strong>
+                      </div>
+                    </div>
+                  )}
+
                   {!msg.isStreaming && msg.pendingApprovalType && (
                     <div
                       className={`approval-card ${
@@ -374,7 +459,13 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                       }`}
                     >
                       {msg.pendingApprovalType === "high_value" && (
-                        <div className="row-gap small" style={{ color: "var(--on-primary-container)", fontWeight: 600 }}>
+                        <div
+                          className="row-gap small"
+                          style={{
+                            color: "var(--on-primary-container)",
+                            fontWeight: 600,
+                          }}
+                        >
                           <ShieldAlert size={16} />
                           <span>
                             High-value order (&gt; ₹2,000) requires two-step confirmation
@@ -428,6 +519,48 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
                       </div>
                     </div>
                   )}
+
+                  {/* Stitch: Order Tracking Stepper Card */}
+                  {!msg.isStreaming && msg.tracking && (
+                    <div className="preview-box">
+                      <div className="row-between">
+                        <div>
+                          <strong>Order tracking</strong>
+                          <div className="mono muted">
+                            #{msg.tracking.order_id.slice(0, 8)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          style={{ padding: "0.3rem 0.65rem", fontSize: "12px" }}
+                          onClick={() =>
+                            handleRefreshTracking(msg.id, msg.tracking!.order_id)
+                          }
+                        >
+                          <RefreshCw size={12} />
+                          Refresh
+                        </button>
+                      </div>
+                      <div className="timeline">
+                        {ORDER_STEPS.map((step, idx) => {
+                          const currentIdx = ORDER_STEPS.indexOf(msg.tracking!.status);
+                          const done = idx <= currentIdx;
+                          return (
+                            <div
+                              key={step}
+                              className={`timeline-step ${done ? "done" : ""}`}
+                            >
+                              <div className="timeline-dot">
+                                {done ? <Check size={11} /> : idx + 1}
+                              </div>
+                              <span>{step.replace(/_/g, " ")}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ))
@@ -445,7 +578,7 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Genie for restaurants, dishes, cart updates, or order status..."
+            placeholder="Message Genie"
             disabled={sending}
           />
           <button
@@ -459,42 +592,98 @@ export function GenieChat({ profile, onCartOrOrderChanged }: GenieChatProps) {
         </form>
       </div>
 
+      {/* Stitch: Right-hand Live Cart Panel */}
       <aside className="genie-sidebar card">
         <div className="row-between">
-          <h3>Remembered preferences</h3>
-          {preferences.length > 0 && (
-            <button
-              type="button"
-              className="icon-btn danger"
-              onClick={handleClearPreferences}
-              title="Clear remembered preferences"
-            >
-              <Trash2 size={15} />
-            </button>
+          <div className="row-gap">
+            <ShoppingBag size={18} className="accent-text" />
+            <h3>Your cart</h3>
+          </div>
+          {cartItems.length > 0 && (
+            <span className="badge">{cart?.item_count ?? 0} items</span>
           )}
         </div>
-        {preferences.length === 0 ? (
+
+        {cartItems.length === 0 ? (
           <p className="muted small">
-            Tell Genie things like “Remember I prefer spicy food” or “I don&apos;t eat
-            mushrooms” to save preferences here.
+            Your cart is empty. Ask Genie to find dishes and add them here.
           </p>
         ) : (
-          <ul className="pref-list">
-            {preferences.map((pref) => (
-              <li key={pref}>{pref}</li>
-            ))}
-          </ul>
+          <>
+            <div className="cart-list">
+              {cartItems.map((item) => (
+                <div key={item.id} className="cart-item">
+                  <div className="cart-item-info">
+                    <span
+                      className={`veg-dot ${item.veg_type === "veg" ? "veg" : "nonveg"}`}
+                    />
+                    <div>
+                      <div className="cart-item-name">{item.name}</div>
+                      <div className="muted small">
+                        ₹{Number(item.unit_price).toFixed(0)} each
+                      </div>
+                    </div>
+                  </div>
+                  <div className="cart-item-actions">
+                    <div className="qty-stepper">
+                      <button
+                        type="button"
+                        disabled={cartBusy}
+                        onClick={() => handleQtyChange(item.id, item.quantity - 1)}
+                        aria-label="Decrease quantity"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span>{item.quantity}</span>
+                      <button
+                        type="button"
+                        disabled={cartBusy}
+                        onClick={() => handleQtyChange(item.id, item.quantity + 1)}
+                        aria-label="Increase quantity"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                    <div className="price-strong">
+                      ₹{Number(item.line_total).toFixed(0)}
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      disabled={cartBusy}
+                      onClick={() => handleQtyChange(item.id, 0)}
+                      aria-label="Remove item"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="sidebar-divider" />
+
+            <div className="row-between small">
+              <span className="muted">Subtotal</span>
+              <strong>₹{subtotal.toFixed(0)}</strong>
+            </div>
+            <div className="row-between small">
+              <span className="muted">Default budget</span>
+              <span>
+                ₹{subtotal.toFixed(0)} / ₹{budget.toFixed(0)}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="btn-primary full-width"
+              disabled={sending || cartBusy}
+              onClick={() => sendMessage("Preview my order")}
+            >
+              Preview order
+            </button>
+          </>
         )}
-
-        <div className="sidebar-divider" />
-
-        <h3>Safety guardrails</h3>
-        <ul className="guardrail-list">
-          <li>Profile diet &amp; allergens are always enforced.</li>
-          <li>Orders require explicit approval before placement.</li>
-          <li>Orders above ₹2,000 require two-step confirmation.</li>
-          <li>Cart changes automatically invalidate old approvals.</li>
-        </ul>
       </aside>
     </div>
   );
