@@ -32,7 +32,7 @@ def create_eval_token(
     unique_id = uuid.uuid4().hex
 
     user = User(
-        email=f"eval-{unique_id}@twiggy.local",
+        email=f"eval-{unique_id}@example.com",
         hashed_password=hash_password(uuid.uuid4().hex),
         full_name="Evaluation User",
         city=request.profile.city,
